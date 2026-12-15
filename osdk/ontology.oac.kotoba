@@ -1,0 +1,116 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isco-7412
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.elecmechservicecoordination.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isco-7412")
+  (:iri-base "https://itonami.cloud/ns/elecmech-service-coordination#")
+
+  (class :elecmech-service-coordination/ServiceCall
+    (:extends [:kotoba/Resource])
+    (:implements [:elecmech-service-coordination/DomainGovernedArtifact])
+    (:primary-key :elecmech-service-coordination/entityId)
+    (:required [:elecmech-service-coordination/entityId :elecmech-service-coordination/callReference :elecmech-service-coordination/siteAddress :elecmech-service-coordination/faultDescription :elecmech-service-coordination/priorityLevel :elecmech-service-coordination/openedAt :elecmech-service-coordination/isUrgent])
+    (:invariant "A governor decision must never approve a service call with a safetyScore below 0.7 without explicit human-in-the-loop approval.")
+    (:meaning "governor"))
+
+  (class :elecmech-service-coordination/TechnicianRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:elecmech-service-coordination/DomainGovernedArtifact])
+    (:primary-key :elecmech-service-coordination/entityId)
+    (:required [:elecmech-service-coordination/entityId :elecmech-service-coordination/technicianName :elecmech-service-coordination/licenseNumber :elecmech-service-coordination/certificationLevel :elecmech-service-coordination/currentAvailability :elecmech-service-coordination/lastInspectionDate])
+    (:invariant "The actor pipeline must always traverse :intake -> :advise -> :govern before reaching :decide; no stage may be skipped.")
+    (:meaning "actor"))
+
+  (class :elecmech-service-coordination/PartsOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:elecmech-service-coordination/DomainGovernedArtifact])
+    (:primary-key :elecmech-service-coordination/entityId)
+    (:required [:elecmech-service-coordination/entityId :elecmech-service-coordination/orderReference :elecmech-service-coordination/componentDescription :elecmech-service-coordination/quantity :elecmech-service-coordination/estimatedCost :elecmech-service-coordination/orderedAt :elecmech-service-coordination/isFulfilled])
+    (:invariant "A service call with priorityLevel 1 (emergency) must be dispatched within 60 minutes of openedAt or trigger an escalation.")
+    (:meaning "triage"))
+
+  (class :elecmech-service-coordination/GovernorDecision
+    (:extends [:kotoba/Resource])
+    (:implements [:elecmech-service-coordination/DomainGovernedArtifact])
+    (:primary-key :elecmech-service-coordination/entityId)
+    (:required [:elecmech-service-coordination/entityId :elecmech-service-coordination/decisionCode :elecmech-service-coordination/governorRationale :elecmech-service-coordination/decidedAt :elecmech-service-coordination/requiresApproval :elecmech-service-coordination/safetyScore])
+    (:invariant "A parts order linked to an urgent service call must be flagged for expedited fulfillment before the scheduled crew visit.")
+    (:meaning "coordinator"))
+
+  (class :elecmech-service-coordination/CrewAssignment
+    (:extends [:kotoba/Resource])
+    (:implements [:elecmech-service-coordination/DomainGovernedArtifact])
+    (:primary-key :elecmech-service-coordination/entityId)
+    (:required [:elecmech-service-coordination/entityId :elecmech-service-coordination/assignmentCode :elecmech-service-coordination/scheduledStart :elecmech-service-coordination/scheduledEnd :elecmech-service-coordination/estimatedDuration :elecmech-service-coordination/isConfirmed])
+    (:invariant "Audit ledger entries must be append-only; once sealed, no property of an entry may be modified.")
+    (:meaning "ledger"))
+
+  (class :elecmech-service-coordination/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:elecmech-service-coordination/DomainGovernedArtifact])
+    (:primary-key :elecmech-service-coordination/entityId)
+    (:required [:elecmech-service-coordination/entityId :elecmech-service-coordination/pipelineStage :elecmech-service-coordination/actorNodeId :elecmech-service-coordination/recordedAt :elecmech-service-coordination/isImmutable])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "An immutable, append-only record in the audit ledger capturing state transitions in the ElecMechActor pipeline."))
+
+  (relation :elecmech-service-coordination/serviceCallHasTechnician
+    (:from :elecmech-service-coordination/ServiceCall)
+    (:to :elecmech-service-coordination/TechnicianRecord)
+    (:foreign-key :elecmech-service-coordination/entityId))
+
+  (relation :elecmech-service-coordination/serviceCallRequiresParts
+    (:from :elecmech-service-coordination/ServiceCall)
+    (:to :elecmech-service-coordination/PartsOrder)
+    (:foreign-key :elecmech-service-coordination/entityId))
+
+  (relation :elecmech-service-coordination/crewAssignmentBindsTechnician
+    (:from :elecmech-service-coordination/CrewAssignment)
+    (:to :elecmech-service-coordination/TechnicianRecord)
+    (:foreign-key :elecmech-service-coordination/entityId))
+
+  (relation :elecmech-service-coordination/governorDecisionGovernsServiceCall
+    (:from :elecmech-service-coordination/GovernorDecision)
+    (:to :elecmech-service-coordination/ServiceCall)
+    (:foreign-key :elecmech-service-coordination/entityId))
+
+  (relation :elecmech-service-coordination/auditLedgerRecordsGovernorDecision
+    (:from :elecmech-service-coordination/AuditLedgerEntry)
+    (:to :elecmech-service-coordination/GovernorDecision)
+    (:foreign-key :elecmech-service-coordination/entityId))
+
+  (action :elecmech-service-coordination/dispatch-service-call
+    (:target :elecmech-service-coordination/ServiceCall)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Assigns a technician and schedules a crew visit for an open service call, triggering the actor pipeline from :intake through :advise."))
+
+  (action :elecmech-service-coordination/approve-governor-decision
+    (:target :elecmech-service-coordination/GovernorDecision)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Provides human-in-the-loop approval for a governor decision that was escalated via :request-approval, allowing the pipeline to proceed to :commit."))
+
+  (action :elecmech-service-coordination/fulfill-parts-order
+    (:target :elecmech-service-coordination/PartsOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Marks a parts order as fully received and updates the supply-coordination state for the associated service call."))
+
+  (action :elecmech-service-coordination/confirm-crew-assignment
+    (:target :elecmech-service-coordination/CrewAssignment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Records technician confirmation of a scheduled crew assignment, updating availability and scheduling state."))
+
+  (action :elecmech-service-coordination/seal-audit-ledger-entry
+    (:target :elecmech-service-coordination/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Marks an audit ledger entry as immutable, preventing further modification and ensuring audit-trail integrity."))
+
+)
